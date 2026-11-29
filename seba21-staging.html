@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v601</title>
+    <title>🛒 POS · Copihue v602</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2856,7 +2856,7 @@
     <div id="headerFilas" style="width:100%;display:flex;flex-direction:column;gap:6px;overflow:hidden;transition:max-height 0.3s ease,opacity 0.3s ease;max-height:0px;opacity:0;pointer-events:none;">
         <!-- FILA 1: Mercadería del local -->
         <div class="header-right" style="width:100%;justify-content:space-between;gap:4px;">
-            <button class="btn-resumen" onclick="abrirIngreso()" title="Ingreso mercadería"
+            <button class="btn-resumen" onclick="abrirPagina('copihue-ingreso.html')" title="Ingreso mercadería (copihue-ingreso)"
                     style="background:rgba(46,139,87,0.25);border-color:rgba(46,139,87,0.55);flex:1;text-align:center;display:flex;align-items:center;justify-content:center;">
                 <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><line x1="10" y1="3" x2="10" y2="17" stroke="#2E8B57" stroke-width="2.5" stroke-linecap="round"/><line x1="3" y1="10" x2="17" y2="10" stroke="#2E8B57" stroke-width="2.5" stroke-linecap="round"/></svg>
             </button>
@@ -13167,7 +13167,7 @@ document.addEventListener('keydown', e => {
 // Horario, Herramientas, Reportes, Fiados, Tickets, Finanzas y Retiros se abren en un panel de pantalla completa.
 // El POS queda abierto debajo (venta en curso, catálogo y ofertas intactos). El «Volver» de cada página
 // (que apunta a seba21…html o usa history.back) y el botón atrás del celular cierran el panel.
-const _PP_RE = /(^|\/)(?:copihue-)?(horario|herramientas|reportes|fiado|tickets|finanzas|retiros-de-caja|revista|index)\.html/i;   // v593: + catálogo y revista
+const _PP_RE = /(^|\/)(?:copihue-)?(horario|herramientas|reportes|fiado|tickets|finanzas|retiros-de-caja|revista|index|ingreso)\.html/i;   // v602: + ingreso   // v593: + catálogo y revista
 const _PP_POS_RE = /(^|\/)seba21[^\/]*\.html/i;
 let _ppPagina = '', _ppCatTimer = null;
 function _ppAbierto() { const p = document.getElementById('ppPanel'); return !!(p && p.style.display !== 'none'); }
@@ -13190,7 +13190,7 @@ function abrirPagina(url) {
         _ppPagina = (String(url).match(_PP_RE) || [, ''])[2].toLowerCase();
         // v593 — el catálogo queda cargado y escondido al volver: si se reabre antes de 10 min, aparece al instante
         let f = _ppPagina === 'index' ? p.querySelector('iframe.pp-cat') : null;
-        const nombres = { horario: '🕐 Horario', herramientas: '🧰 Herramientas', reportes: '📈 Reportes', fiado: '🧾 Fiados', tickets: '🎫 Tickets', finanzas: '💰 Finanzas', 'retiros-de-caja': '💸 Retiros de caja', revista: '🎄 Revista', index: '🏪 Catálogo' };
+        const nombres = { horario: '🕐 Horario', herramientas: '🧰 Herramientas', reportes: '📈 Reportes', fiado: '🧾 Fiados', tickets: '🎫 Tickets', finanzas: '💰 Finanzas', 'retiros-de-caja': '💸 Retiros de caja', revista: '🎄 Revista', index: '🏪 Catálogo', ingreso: '📦 Ingreso de mercadería' };
         document.getElementById('ppTitulo').textContent = nombres[_ppPagina] || '';
         p.style.display = 'flex'; document.body.classList.add('pp-abierto');
         _ppZoom(true);   // v597
@@ -13250,7 +13250,7 @@ function cerrarPagina(confirmar) {
         try {
             if (pag === 'fiado' || pag === 'tickets') _fiadosBadgeCargar();
             if (pag === 'horario') { _configCache = null; _cargarHorarioSistema(); cargarEstadoToggles(); }
-            if (pag === 'herramientas') { _ultimaCargaTs = 0; _recargaSilenciosa(); }   // desde ahí se puede ingresar mercadería
+            if (pag === 'herramientas' || pag === 'ingreso') { _ultimaCargaTs = 0; _recargaSilenciosa(); }   // v602: al volver del Ingreso se trae el stock nuevo   // desde ahí se puede ingresar mercadería
         } catch (e) {}
     }, 300);
 }
@@ -21280,7 +21280,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='601';
+/*AV*/var AV_PAG='seba21',AV_VER='602';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
