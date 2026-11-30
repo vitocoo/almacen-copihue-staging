@@ -508,6 +508,12 @@
     </span>
   </h3>
 
+  <!-- v30 — BOLETA EN CURSO: el proveedor queda escrito para todos los productos de la misma boleta -->
+  <div id="boletaBar" style="display:none;margin:4px 0 10px;padding:9px 12px;border-radius:12px;background:#e3f2fd;border:1.5px solid #64b5f6;font-size:.9rem;align-items:center;justify-content:space-between;gap:8px">
+    <span>🧾 Boleta de: <b id="boletaProv"></b> <span id="boletaDesde" style="font-size:.75rem;color:#555"></span></span>
+    <button type="button" onclick="boletaNueva()" style="flex:none;padding:6px 10px;border-radius:10px;border:1.5px solid #1565c0;background:#fff;color:#1565c0;font-weight:800;font-size:.8rem;cursor:pointer">✕ otra boleta</button>
+  </div>
+
   <!-- PRODUCTO -->
   <div class="section-title">🏷️ Producto</div>
 
@@ -768,7 +774,7 @@
 //       guiones y puntos ("maxi", "maxiconsumo" y "maxi consumo" encuentran lo
 //       mismo), los que EMPIEZAN igual van primero y se muestran hasta 8. El
 //       clic en una sugerencia ya no se rompe con nombres con apóstrofo.
-const APP_VERSION = 'v29';
+const APP_VERSION = 'v30';
 document.title = '📥 Ingreso · Copihue ' + APP_VERSION + ' (STAGING)';
 document.getElementById('versionBadge').textContent = APP_VERSION;
 
@@ -1517,7 +1523,7 @@ function mostrarInfoLocal(nombre) {
     precargo = true;
   }
 
-  if (proveedor) {
+  if (proveedor && !boletaLeer()) {   // v30 — con boleta en curso manda el proveedor de la boleta
     document.getElementById('proveedor').value = proveedor;
     toggleClear('proveedor');
     precargo = true;
@@ -1631,7 +1637,7 @@ async function cargarHistorial() {
   lista.innerHTML = '<div class="historial-loading">Cargando...</div>';
 
   try {
-    const r    = await fetch(API_URL + '?action=getUltimosIngresos&limite=8&t=' + Date.now(), { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    const r    = await fetch(API_URL + '?action=getUltimosIngresos&limite=80&t=' + Date.now(), { redirect: 'follow', signal: AbortSignal.timeout(15000) });
     const data = await r.json();
 
     if (!data.ok || !data.registros || !data.registros.length) {
@@ -1640,6 +1646,11 @@ async function cargarHistorial() {
       return;
     }
 
+    window._histRegs = data.registros;   // v30 — se dibuja con filtro por proveedor y agrupado por día
+    { const b = boletaLeer(); _histFiltro = b && data.registros.some(x => _provKey(x.proveedor) === _provKey(b.prov)) ? _provKey(b.prov) : (_histFiltro || 'TODOS'); }
+    _historialCargado = true;
+    _renderHistorial();
+    return;
     lista.innerHTML = data.registros.map((r, idx) => {
       const detalle = `${r.fecha} · +${r.cantidad}u` + (r.proveedor ? ' · ' + r.proveedor : '');
       // Tolerante a distintos nombres que pueda usar el GAS para el costo unitario
@@ -1668,6 +1679,51 @@ async function cargarHistorial() {
     console.error(e);
   }
 }
+
+// v30 — filtro por proveedor + agrupado por día + «Seleccionar todos»
+let _histFiltro = 'TODOS';
+function _provKey(p) { return String(p || '').trim().toUpperCase() || 'SIN PROVEEDOR'; }
+function _hEsc(t) { return String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function _histItemHTML(r, idx) {
+  const detalle = `${r.fecha} · +${r.cantidad}u` + (r.proveedor ? ' · ' + r.proveedor : '') + (r.costo ? ' · $' + Number(r.costo).toLocaleString('es-AR') + ' c/u' : '');
+  const costoUnit = r.costo ?? r.precioCosto ?? r.costoUnitario ?? null;
+  return `
+        <div class="historial-item" id="hist-item-${idx}">
+          <input type="checkbox" class="historial-item-check" id="hist-check-${idx}"
+            data-cantidad="${r.cantidad}" data-costo="${costoUnit === null ? '' : costoUnit}"
+            onchange="actualizarResumenHistorial()">
+          <img class="autocomplete-thumb" src="${urlFoto(r.producto)}" onerror="this.style.display='none'" loading="lazy">
+          <div class="historial-item-info">
+            <div class="historial-item-nombre">${_hEsc(r.producto)}</div>
+            <div class="historial-item-detalle">${_hEsc(detalle)}</div>
+          </div>
+          <button class="btn-deshacer-item" id="hist-btn-${idx}"
+            onclick='deshacerItem(${idx}, ${r.fila}, ${JSON.stringify(r.producto).replace(/'/g, "&#39;")}, ${r.cantidad})'>
+            ↩️ Deshacer
+          </button>
+        </div>`;
+}
+function _renderHistorial() {
+  const lista = document.getElementById('historialLista'), regs = window._histRegs || [];
+  if (!lista || !regs.length) return;
+  const cuenta = {}; regs.forEach(r => { const k = _provKey(r.proveedor); cuenta[k] = (cuenta[k] || 0) + 1; });
+  const provs = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]);
+  if (_histFiltro !== 'TODOS' && !cuenta[_histFiltro]) _histFiltro = 'TODOS';
+  const chip = (k, txt) => `<button type="button" data-k="${_hEsc(k)}" onclick="_histFiltrar(this.dataset.k)" style="margin:2px;padding:6px 10px;border-radius:16px;font-size:.78rem;font-weight:700;cursor:pointer;border:1.5px solid ${_histFiltro === k ? '#1565c0' : '#ccc'};background:${_histFiltro === k ? '#1565c0' : '#fff'};color:${_histFiltro === k ? '#fff' : '#333'}">${_hEsc(txt)}</button>`;
+  let h = '<div style="padding:6px 4px 8px;border-bottom:1px solid #eee">' + chip('TODOS', 'Todos (' + regs.length + ')') + provs.map(k => chip(k, k + ' (' + cuenta[k] + ')')).join('') +
+    '<div style="margin-top:6px;display:flex;gap:6px"><button type="button" onclick="_histSeleccionarTodos()" style="flex:1;padding:8px;border-radius:10px;border:1.5px solid #2e7d32;background:#e8f5e9;color:#1b5e20;font-weight:800;cursor:pointer">☑ Seleccionar todos los que se ven</button></div></div>';
+  let dia = '';
+  regs.forEach((r, idx) => {
+    if (_histFiltro !== 'TODOS' && _provKey(r.proveedor) !== _histFiltro) return;
+    const d = String(r.fecha || '').split(' ')[0];
+    if (d !== dia) { dia = d; h += `<div style="padding:6px 8px;font-size:.75rem;font-weight:800;color:#555;background:#f5f5f5">📅 ${_hEsc(d)}</div>`; }
+    h += _histItemHTML(r, idx);
+  });
+  lista.innerHTML = h;
+  actualizarResumenHistorial();
+}
+function _histFiltrar(k) { document.querySelectorAll('.historial-item-check:checked').forEach(c => c.checked = false); _histFiltro = k; _renderHistorial(); }
+function _histSeleccionarTodos() { document.querySelectorAll('#historialLista .historial-item-check').forEach(c => { c.checked = true; }); actualizarResumenHistorial(); }
 
 // Suma cantidad × costo de los ítems marcados con checkbox, para chequear
 // contra el total de la boleta física del proveedor.
@@ -1849,6 +1905,7 @@ async function guardar() {
     _colaQuitar(op.id);
     toast('✅ ' + _msgSinCheck(r.res.mensaje, 'Ingreso guardado'));
     _ultimoIngreso = { idOperacion, producto: nombre, cantidad };
+    if (proveedor) boletaSet(proveedor);   // v30
     // Abrir (o refrescar) el panel de historial para que el botón de deshacer
     // quede visible de inmediato si el operador se equivocó
     if (!_historialAbierto) toggleHistorial(); else cargarHistorial();
@@ -1864,10 +1921,39 @@ async function guardar() {
     setConnStatus('offline');
     _colaActualizarUI();
     toast('⏳ Sin respuesta del servidor. El ingreso quedó en cola y se confirma solo — no lo cargues de nuevo.', true);
+    if (proveedor) boletaSet(proveedor);   // v30
     limpiar();
     _colaProgramar(15000);
   }
 }
+
+// ── v30 — BOLETA EN CURSO ─────────────────────────────────────────
+// Al guardar con proveedor, ese proveedor queda como «boleta en curso» (este aparato, hasta 12 h):
+// el siguiente producto ya lo trae escrito y el proveedor del producto no lo pisa. «✕ otra boleta» la cierra.
+const BOLETA_KEY = 'copihue_ing_boleta', BOLETA_HORAS = 12;
+function boletaLeer() { try { const b = JSON.parse(localStorage.getItem(BOLETA_KEY) || 'null'); if (b && b.prov && Date.now() - b.ts < BOLETA_HORAS * 3600e3) return b; } catch (e) {} return null; }
+function boletaSet(prov) {
+  prov = String(prov || '').trim(); if (!prov) return;
+  const b = boletaLeer(); const nueva = !b || b.prov.toUpperCase() !== prov.toUpperCase();
+  try { localStorage.setItem(BOLETA_KEY, JSON.stringify({ prov, ts: nueva ? Date.now() : b.ts })); } catch (e) {}
+  boletaPintar();
+}
+function boletaPintar() {
+  const b = boletaLeer(), bar = document.getElementById('boletaBar'); if (!bar) return;
+  if (!b) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  document.getElementById('boletaProv').textContent = b.prov;
+  const d = new Date(b.ts); document.getElementById('boletaDesde').textContent = '· desde ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function boletaNueva() {
+  try { localStorage.removeItem(BOLETA_KEY); } catch (e) {}
+  const p = document.getElementById('proveedor'); if (p) { p.value = ''; toggleClear('proveedor'); }
+  boletaPintar(); _histFiltro = 'TODOS'; if (_historialAbierto) _renderHistorial();
+  toast('🧾 Boleta cerrada — escribí el proveedor de la próxima');
+  if (p) p.focus();
+}
+function _boletaRellenar() { const b = boletaLeer(), p = document.getElementById('proveedor'); if (b && p) { p.value = b.prov; toggleClear('proveedor'); const l = document.getElementById('autoListProv'); if (l) l.classList.remove('open'); } }
+document.addEventListener('DOMContentLoaded', () => { boletaPintar(); _boletaRellenar(); });
 
 function limpiar() {
   document.getElementById('producto').value       = '';
@@ -1891,6 +1977,7 @@ function limpiar() {
   document.getElementById('btnGuardar').classList.remove('alerta-valor');
   document.getElementById('avisoValorRaro').classList.remove('visible');
   document.getElementById('avisoValorRaro').innerHTML = '';
+  _boletaRellenar();   // v30 — el proveedor de la boleta en curso queda escrito
   document.getElementById('producto').focus();
 }
 
@@ -1917,7 +2004,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='ingreso',AV_VER='29';
+/*AV*/var AV_PAG='ingreso',AV_VER='30';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
