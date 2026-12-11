@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v604</title>
+    <title>🛒 POS · Copihue v605</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3292,6 +3292,16 @@
                         </div>
                         <div style="font-size:0.7rem;color:#999;margin-top:6px;">Ej: cantidad 2, precio $6.000 → "2x $6.000"</div>
                         <div id="ajusteMcAviso" style="display:none;font-size:0.78rem;font-weight:700;margin-top:8px;padding:8px 10px;border-radius:8px;line-height:1.35;"></div>
+                        <!-- v605 — grupo de multicompra (combinable) -->
+                        <label style="display:flex;align-items:center;gap:8px;margin:10px 0 6px;cursor:pointer;font-size:0.86rem;font-weight:600;color:#444;">
+                            <input type="checkbox" id="ajusteMcGrupoChk" onchange="_ajusteMcGrupoUI()" style="width:20px;height:20px;">
+                            🔗 Combinable con otros productos (grupo)
+                        </label>
+                        <div id="ajusteMcGrupoBox" style="display:none;">
+                            <select id="ajusteMcGrupoSel" onchange="_ajusteMcGrupoElegir()" style="width:100%;font-size:0.9rem;font-weight:700;border:2px solid #d1c4e9;border-radius:10px;padding:8px;box-sizing:border-box;"></select>
+                            <input type="text" id="ajusteMcGrupoNuevo" oninput="_ajusteMcGrupoElegir()" placeholder="Nombre del grupo nuevo" maxlength="30" style="display:none;width:100%;margin-top:6px;font-size:0.95rem;font-weight:700;border:2px solid #d1c4e9;border-radius:10px;padding:8px 10px;box-sizing:border-box;text-transform:uppercase;">
+                            <div id="ajusteMcGrupoInfo" style="display:none;font-size:0.74rem;margin-top:6px;line-height:1.35;"></div>
+                        </div>
                     </div>
 
                     <!-- v18/09/2026 — editor rápido de 2x1 real -->
@@ -11540,7 +11550,9 @@ function seleccionarAjuste(id) {
     document.getElementById('ajusteMcActiva').checked = !!(p.mcActiva || p.mcBloqueada);   // v603 — bloqueada = tildada en la planilla
     document.getElementById('ajusteMcCantidad').value = p.mcCantidad || '';
     document.getElementById('ajusteMcPrecio').value = p.mcPrecio || '';
+    try { document.getElementById('ajusteMcGrupoSel').innerHTML = ''; document.getElementById('ajusteMcGrupoNuevo').value = ''; document.getElementById('ajusteMcGrupoChk').checked = !!p.mcGrupo; } catch (eG) {}   // v605
     _ajusteToggleMcCampos();
+    try { _ajusteMcGrupoUI(); } catch (eG2) {}   // v605
 
     // v18/09/2026 — editor rápido de 2x1 real: precargar con el valor real actual
     document.getElementById('ajusteOferta2x1').checked = !!p.oferta2x1;
@@ -11621,6 +11633,8 @@ async function guardarAjuste() {
     if (!_pv.ok) { mostrarToast(_pv.msg, 'rojo'); _ajustePromoActualizar(); return; }
     const _mcv = _ajusteMcChequeo();   // v603 — multicompra sin ahorro: no se guarda nada
     if (!_mcv.ok) { mostrarToast(_mcv.msg, 'rojo'); return; }
+    const _mcGrupoNuevo = _ajusteMcGrupoValor();   // v605
+    if (document.getElementById('ajusteMcActiva').checked && document.getElementById('ajusteMcGrupoChk').checked && !_mcGrupoNuevo) { mostrarToast('⚠️ Escribí el nombre del grupo nuevo (o destildá «Combinable»).', 'rojo'); return; }
     const _catFinal = ajusteCategoriaSeleccionada || ajusteProducto.category;
     const _precioPromo = (_pv.valor !== null && (_ajusteEsPromoCat(_catFinal) || _pv.valor === 0) && _pv.valor !== (ajusteProducto.normal || 0)) ? _pv.valor : null;
     const btn = document.getElementById('ajusteBtn');
@@ -11648,6 +11662,7 @@ async function guardarAjuste() {
             mcPrecio: mcPrecioNueva,
             oferta2x1: oferta2x1Nueva
         };
+        if (mcActivaNueva) datos.mcGrupo = _mcGrupoNuevo;   // v605 — Code.gs v12.16 guarda la columna GRUPO ('' = sacar del grupo)
         if (_precioPromo !== null) datos.precioPromo = _precioPromo;   // v586 — columna L (solo si cambió)
         const url = API_URL + '?action=ajusteRapido&data=' + encodeURIComponent(JSON.stringify(datos));
         const resp = await _apiFetchUrl('registrarMovimientoCaja', url);
@@ -11666,6 +11681,13 @@ async function guardarAjuste() {
             const _mcCambio = (!!(ajusteProducto.mcActiva || ajusteProducto.mcBloqueada) !== mcActivaNueva) || (mcActivaNueva && (ajusteProducto.mcCantidad !== mcCantidadNueva || ajusteProducto.mcPrecio !== mcPrecioNueva));   // v603
             ajusteProducto.mcActiva = mcActivaNueva;
             ajusteProducto.mcBloqueada = false;
+            const _grupoAntes = ajusteProducto.mcGrupo || '';   // v605
+            if (mcActivaNueva) ajusteProducto.mcGrupo = _mcGrupoNuevo;
+            try {   // v605 — el carrito ya combina sin esperar la recarga
+                if (mcActivaNueva) _poolMulticompra.set(ajusteProducto.id, { tipo: ajusteProducto.mcTipo || (mcCantidadNueva + 'X'), cantidad: mcCantidadNueva, precio: mcPrecioNueva, grupo: ajusteProducto.mcGrupo || '' });
+                else _poolMulticompra.delete(ajusteProducto.id);
+            } catch (ePool) {}
+            if (mcActivaNueva && _grupoAntes !== (ajusteProducto.mcGrupo || '')) setTimeout(() => mostrarToast(ajusteProducto.mcGrupo ? '🔗 Ahora se combina en el grupo ' + ajusteProducto.mcGrupo : '🔗 Sacado del grupo: queda multicompra individual', 'verde'), 3000);
             ajusteProducto.mcCantidad = mcCantidadNueva;
             ajusteProducto.mcPrecio = mcPrecioNueva;
             ajusteProducto.oferta2x1 = oferta2x1Nueva;
@@ -15032,6 +15054,72 @@ setInterval(async function () {
         if (r && r.success) _jcAplicarServidor(r.override);
     } catch (e) {}
 }, 120000);
+
+
+// ── v605 — MULTICOMPRA: GRUPO desde el editor rápido (combinar productos distintos, ej. alfajores de igual valor) ──
+// Los grupos salen de la planilla (columna GRUPO de los productos). Al elegir un grupo, el pack es el que MÁS se repite
+// en el grupo (igual que Code.gs v12.16) y no se puede cambiar acá: así todo el grupo cobra igual.
+function _mcGruposPlanilla(excluirId) {
+    const g = new Map();
+    (productos || []).forEach(p => {
+        const n = String(p.mcGrupo || '').trim().toUpperCase();
+        if (!n || p.id === excluirId || !(p.mcActiva || p.mcBloqueada)) return;
+        if (!g.has(n)) g.set(n, { nombre: n, miembros: [], packs: {} });
+        const x = g.get(n); x.miembros.push({ name: p.name, price: p.price, cant: p.mcCantidad, prec: p.mcPrecio });
+        if (p.mcCantidad > 0 && p.mcPrecio > 0) { const k = p.mcCantidad + '|' + p.mcPrecio; x.packs[k] = x.packs[k] || { n: 0, cant: p.mcCantidad, prec: p.mcPrecio }; x.packs[k].n++; }
+    });
+    g.forEach(x => { const ps = Object.values(x.packs).sort((a, b) => (b.n - a.n) || (a.prec / a.cant - b.prec / b.cant)); x.pack = ps[0] || null; x.mezcla = ps.length > 1; });
+    return g;
+}
+function _mcNormGrupo(t) { return String(t || '').trim().toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_ÑÁÉÍÓÚÜ]/g, '').slice(0, 30); }
+function _ajusteMcGrupoUI() {
+    const chk = document.getElementById('ajusteMcGrupoChk'), box = document.getElementById('ajusteMcGrupoBox'), sel = document.getElementById('ajusteMcGrupoSel');
+    if (!chk || !box || !sel) return;
+    box.style.display = chk.checked ? 'block' : 'none';
+    if (chk.checked) {
+        const grupos = _mcGruposPlanilla(ajusteProducto ? ajusteProducto.id : null);
+        const actual = _mcNormGrupo(ajusteProducto && ajusteProducto.mcGrupo);
+        const prev = sel.value;
+        let html = '';
+        grupos.forEach(x => { html += `<option value="${x.nombre}">${x.nombre} · ${x.miembros.length} producto${x.miembros.length > 1 ? 's' : ''}${x.pack ? ' · ' + x.pack.cant + 'x $' + x.pack.prec.toLocaleString('es-AR') : ''}${x.mezcla ? ' ⚠️' : ''}</option>`; });
+        if (actual && !grupos.has(actual)) html = `<option value="${actual}">${actual} · solo este producto</option>` + html;
+        html += '<option value="__nuevo">✏️ Grupo nuevo…</option>';
+        sel.innerHTML = html;
+        sel.value = (prev && [...sel.options].some(o => o.value === prev)) ? prev : (actual || (sel.options[0] ? sel.options[0].value : '__nuevo'));
+    }
+    _ajusteMcGrupoElegir();
+}
+function _ajusteMcGrupoValor() {
+    const chk = document.getElementById('ajusteMcGrupoChk');
+    if (!chk || !chk.checked) return '';
+    const sel = document.getElementById('ajusteMcGrupoSel');
+    return sel.value === '__nuevo' ? _mcNormGrupo(document.getElementById('ajusteMcGrupoNuevo').value) : sel.value;
+}
+function _ajusteMcGrupoElegir() {
+    const chk = document.getElementById('ajusteMcGrupoChk'), sel = document.getElementById('ajusteMcGrupoSel');
+    const nuevo = document.getElementById('ajusteMcGrupoNuevo'), info = document.getElementById('ajusteMcGrupoInfo');
+    const iC = document.getElementById('ajusteMcCantidad'), iP = document.getElementById('ajusteMcPrecio');
+    if (!chk || !sel) return;
+    const enGrupo = chk.checked && sel.value !== '__nuevo';
+    nuevo.style.display = chk.checked && sel.value === '__nuevo' ? 'block' : 'none';
+    iC.readOnly = iP.readOnly = false; iC.style.background = iP.style.background = '';
+    let txt = '', color = '#555';
+    if (enGrupo) {
+        const x = _mcGruposPlanilla(ajusteProducto ? ajusteProducto.id : null).get(sel.value);
+        if (x && x.pack) {
+            iC.value = x.pack.cant; iP.value = x.pack.prec; iC.readOnly = iP.readOnly = true; iC.style.background = iP.style.background = '#f3f0fa';
+            const precio = parseInt(document.getElementById('ajustePrecioNuevo').value) || (ajusteProducto && ajusteProducto.price) || 0;
+            const otros = [...new Set(x.miembros.map(m => m.price))];
+            txt = '🔗 Se combina con: ' + x.miembros.map(m => m.name.slice(0, 26) + ' ($' + m.price.toLocaleString('es-AR') + ')').join(' · ') + '. Pack del grupo: ' + x.pack.cant + ' x $' + x.pack.prec.toLocaleString('es-AR') + '.';
+            if (otros.some(v => v !== precio)) { txt += ' ⚠️ Este producto vale $' + precio.toLocaleString('es-AR') + ' y en el grupo hay de $' + otros.map(v => v.toLocaleString('es-AR')).join(' / $') + ': conviene que sean de igual valor.'; color = '#e65100'; }
+            if (x.mezcla) { txt += ' ⚠️ El grupo tiene packs distintos: se usa el que más se repite.'; color = '#e65100'; }
+        } else if (x) { txt = '🔗 Grupo sin pack activo: usa el pack que cargues.'; }
+    } else if (chk.checked) {
+        txt = '✏️ Grupo nuevo: escribí un nombre (ej. ALFAJORES 2X5400) y el pack de arriba. Después sumá los otros productos al mismo grupo.';
+    }
+    info.textContent = txt; info.style.color = color; info.style.display = txt ? 'block' : 'none';
+    try { _ajusteMcChequeo(); } catch (e) {}
+}
 
 // ── v603 — MULTICOMPRA en el editor rápido: avisa ANTES de guardar si el pack no da ahorro ──
 // (el servidor la apaga sola si no ahorra: por eso «decía que guardaba» pero al reabrir aparecía apagada)
@@ -21395,7 +21483,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='604';
+/*AV*/var AV_PAG='seba21',AV_VER='605';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
