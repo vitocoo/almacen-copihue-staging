@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v605</title>
+    <title>🛒 POS · Copihue v606</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15065,10 +15065,11 @@ function _mcGruposPlanilla(excluirId) {
         const n = String(p.mcGrupo || '').trim().toUpperCase();
         if (!n || p.id === excluirId || !(p.mcActiva || p.mcBloqueada)) return;
         if (!g.has(n)) g.set(n, { nombre: n, miembros: [], packs: {} });
-        const x = g.get(n); x.miembros.push({ name: p.name, price: p.price, cant: p.mcCantidad, prec: p.mcPrecio });
-        if (p.mcCantidad > 0 && p.mcPrecio > 0) { const k = p.mcCantidad + '|' + p.mcPrecio; x.packs[k] = x.packs[k] || { n: 0, cant: p.mcCantidad, prec: p.mcPrecio }; x.packs[k].n++; }
+        const x = g.get(n); x.miembros.push({ name: p.name, price: p.price, cant: p.mcCantidad, prec: p.mcPrecio, stock: p.stock });
+        if (p.mcCantidad > 0 && p.mcPrecio > 0) { const k = p.mcCantidad + '|' + p.mcPrecio; x.packs[k] = x.packs[k] || { n: 0, cant: p.mcCantidad, prec: p.mcPrecio }; x.packs[k].n++;
+            if ((p.stock || 0) > 0) { x.packsStock = x.packsStock || {}; x.packsStock[k] = x.packsStock[k] || { n: 0, cant: p.mcCantidad, prec: p.mcPrecio }; x.packsStock[k].n++; } }
     });
-    g.forEach(x => { const ps = Object.values(x.packs).sort((a, b) => (b.n - a.n) || (a.prec / a.cant - b.prec / b.cant)); x.pack = ps[0] || null; x.mezcla = ps.length > 1; });
+    g.forEach(x => { const ps = Object.values(x.packsStock && Object.keys(x.packsStock).length ? x.packsStock : x.packs).sort((a, b) => (b.n - a.n) || (a.prec / a.cant - b.prec / b.cant)); x.pack = ps[0] || null; x.mezcla = ps.length > 1; });
     return g;
 }
 function _mcNormGrupo(t) { return String(t || '').trim().toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_ÑÁÉÍÓÚÜ]/g, '').slice(0, 30); }
@@ -15109,8 +15110,8 @@ function _ajusteMcGrupoElegir() {
         if (x && x.pack) {
             iC.value = x.pack.cant; iP.value = x.pack.prec; iC.readOnly = iP.readOnly = true; iC.style.background = iP.style.background = '#f3f0fa';
             const precio = parseInt(document.getElementById('ajustePrecioNuevo').value) || (ajusteProducto && ajusteProducto.price) || 0;
-            const otros = [...new Set(x.miembros.map(m => m.price))];
-            txt = '🔗 Se combina con: ' + x.miembros.map(m => m.name.slice(0, 26) + ' ($' + m.price.toLocaleString('es-AR') + ')').join(' · ') + '. Pack del grupo: ' + x.pack.cant + ' x $' + x.pack.prec.toLocaleString('es-AR') + '.';
+            const otros = [...new Set(x.miembros.filter(m => m.stock > 0).map(m => m.price))];
+            txt = '🔗 Se combina con: ' + x.miembros.map(m => m.name.slice(0, 26) + ' ($' + m.price.toLocaleString('es-AR') + (m.stock > 0 ? '' : ', sin stock') + ')').join(' · ') + '. Pack del grupo: ' + x.pack.cant + ' x $' + x.pack.prec.toLocaleString('es-AR') + '.';
             if (otros.some(v => v !== precio)) { txt += ' ⚠️ Este producto vale $' + precio.toLocaleString('es-AR') + ' y en el grupo hay de $' + otros.map(v => v.toLocaleString('es-AR')).join(' / $') + ': conviene que sean de igual valor.'; color = '#e65100'; }
             if (x.mezcla) { txt += ' ⚠️ El grupo tiene packs distintos: se usa el que más se repite.'; color = '#e65100'; }
         } else if (x) { txt = '🔗 Grupo sin pack activo: usa el pack que cargues.'; }
@@ -21483,7 +21484,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='605';
+/*AV*/var AV_PAG='seba21',AV_VER='606';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
