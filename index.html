@@ -3114,7 +3114,7 @@ body.vista-inicio.pt-buscando #floatingHome,body.vista-inicio.pt-abajo #floating
 
 <script>
 // ========== VERSIÓN Y CONFIGURACIÓN ==========
-const APP_VERSION = 'copihue-index-v228';
+const APP_VERSION = 'copihue-index-v229';
 // Tag versión automático con fecha
 // versionTag se actualiza desde config_sistema (campo 'version')
 
@@ -4545,7 +4545,9 @@ function _esCerveceroActivo() {
     const arg = new Date(now.toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
     const dia  = arg.getDay(); // 4 = jueves
     const hora = arg.getHours() + arg.getMinutes() / 60;
-    return dia === 4 && hora >= 18 && hora < _cerveceroHoraCierre;
+    if (dia !== 4 || _cerveceroModo === '0') return false;   // v229 — REGLA DE ORO: horario y modo de la planilla (config_sistema)
+    if (_cerveceroModo === '1') return true;
+    return hora >= _cerveceroHoraInicio && hora < _cerveceroHoraCierre;
 }
 
 async function cargarJuevesCervecero() {
@@ -4565,7 +4567,7 @@ async function cargarJuevesCervecero() {
         // Horario siempre se actualiza (para el teaser)
         _cerveceroHoraCierre = data.horaCierre || 22;
         _cerveceroHoraInicio = data.horaInicio || 14;
-        _cerveceroModo       = data.modoActivo || 'A';
+        _cerveceroModo       = String(data.modoActivo || 'A').trim().charAt(0).toUpperCase() || 'A';   // v229 — columna I de config_sistema: A / 1 / 0
         _jcAplicarOverrideIdx(data.override);   // v228 — prendido/apagado desde el POS (vale para todos)
         console.log(`   🍺 Cervecero  — ${_cerveceroHoraInicio}:00 → ${_cerveceroHoraCierre}:00 | modo: ${_cerveceroModo}`);
 
@@ -9148,7 +9150,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='index',AV_VER='228';
+/*AV*/var AV_PAG='index',AV_VER='229';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {

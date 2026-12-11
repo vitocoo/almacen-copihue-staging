@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v603</title>
+    <title>🛒 POS · Copihue v604</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13650,6 +13650,14 @@ async function cargarPoolsOfertas() {
         const d2 = await _apiFetch('getJuevesCervecero');
         try { if (d2 && d2.success) _jcAplicarServidor(d2.override); } catch (eJo) {}   // v603
         _poolCervecero.clear();
+        // v604 — REGLA DE ORO «todo de la planilla»: horario y modo del Jueves Cervecero salen de config_sistema (fila JUEVES CERVECERO:
+        // C = inicio, G = cierre, I = modo A/1/0). Solo los jueves el servidor los lee; los otros días manda valores fijos → no se usan.
+        if (d2 && d2.success && Array.isArray(d2.productos) && d2.override !== undefined && _jcEsJuevesAR()) {
+            if (Number(d2.horaInicio) > 0) _jcHoraInicio = Number(d2.horaInicio);
+            if (Number(d2.horaCierre) > 0) _jcHoraCierre = Number(d2.horaCierre);
+            _jcModo = String(d2.modoActivo || 'A').trim().charAt(0).toUpperCase() || 'A';
+            try { _pintarToggleCervecero(); } catch (eP) {}
+        }
         if (d2.success && d2.productos && d2.productos.length > 0) {
             if (d2.horaCierre) _jcHoraCierre = d2.horaCierre;
             d2.productos.forEach(p => {
@@ -14908,12 +14916,17 @@ function _repreciarCarritoCervecero(estadoAnterior) {
 }
 
 let _jcHoraCierre = (typeof _horaCierreSistema !== 'undefined') ? _horaCierreSistema : 22; // se actualiza al cargar el pool cervecero
+let _jcHoraInicio = 18;   // v604 — se pisa con config_sistema (columna C de la fila JUEVES CERVECERO) al cargar el pool del jueves
+let _jcModo = 'A';        // v604 — columna I: A = automático por horario · 1 = prendido · 0 = apagado
+function _jcEsJuevesAR() { return new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' })).getDay() === 4; }
 
 function _esCerveceroAutoActivo() {
     const now = new Date();
     const arg = new Date(now.toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
     const hora = arg.getHours() + arg.getMinutes() / 60;
-    return arg.getDay() === 4 && hora >= 18 && hora < _jcHoraCierre;
+    if (arg.getDay() !== 4 || _jcModo === '0') return false;   // v604 — modo de la planilla
+    if (_jcModo === '1') return true;
+    return hora >= _jcHoraInicio && hora < _jcHoraCierre;
 }
 
 function _pintarToggleCervecero() {
@@ -14929,7 +14942,7 @@ function _pintarToggleCervecero() {
     btn.textContent        = '🍺 JC' + (activo ? ' ✓' : ' ✗') + (esOverride ? ' ⚡' : '');
     btn.title = esOverride
         ? 'Override manual activo — tocá para volver a auto'
-        : (autoActivo ? 'Jueves Cervecero automático activo' : 'Automático: inactivo (no es jueves 18-23hs)');
+        : (autoActivo ? 'Jueves Cervecero automático activo' : 'Automático: inactivo (jueves ' + _jcHoraInicio + ' a ' + _jcHoraCierre + ' h, según la planilla)');
 }
 
 function toggleCervecero() {
@@ -21382,7 +21395,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='603';
+/*AV*/var AV_PAG='seba21',AV_VER='604';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
