@@ -2625,8 +2625,9 @@ body.vista-inicio.pt-buscando #floatingHome,body.vista-inicio.pt-abajo #floating
 </section>
 
     <div id="divisasPrincipal" style="display:none;text-align:center;font-size:0.85rem;color:#2e7d32;background:#e8f5e9;border-radius:10px;padding:8px 12px;margin:10px 16px;">
+        <div id="divisasPrincipalTitulo" style="font-weight:800;margin-bottom:3px;"></div>
         <span id="divisasPrincipalTexto"></span>
-        <div style="font-size:0.68rem;opacity:0.7;margin-top:2px;">Tipo de cambio local · No oficial</div>
+        <div id="divisasPrincipalNota" style="font-size:0.68rem;opacity:0.75;margin-top:2px;"></div>
     </div>
 
           
@@ -3114,7 +3115,7 @@ body.vista-inicio.pt-buscando #floatingHome,body.vista-inicio.pt-abajo #floating
 
 <script>
 // ========== VERSIÓN Y CONFIGURACIÓN ==========
-const APP_VERSION = 'copihue-index-v229';
+const APP_VERSION = 'copihue-index-v230';
 // Tag versión automático con fecha
 // versionTag se actualiza desde config_sistema (campo 'version')
 
@@ -3602,6 +3603,13 @@ async function cargarConfigSistema() {
         const _clpActivo = _getCol1('clp_activo').toUpperCase() === 'TRUE' && _clpValor > 0;
 
         window._DIVISAS = { usd: { valor: _usdValor, activo: _usdActivo }, clp: { valor: _clpValor, activo: _clpActivo } };
+        // v230 — que quede claro que es para PAGAR compras (un cliente preguntó si cambiamos moneda).
+        // Textos opcionales desde la planilla (config_sistema, columna C): divisas_titulo / divisas_nota. Si no están, estos:
+        const _divOkUsd = _usdActivo && _usdValor >= 500 && _usdValor <= 50000, _divOkClp = _clpActivo && _clpValor >= 0.5 && _clpValor <= 10;
+        const _divMonedas = _divOkUsd && _divOkClp ? 'dólares y pesos chilenos' : (_divOkUsd ? 'dólares' : 'pesos chilenos');
+        const _divTitulo = _getCol1('divisas_titulo') || ('💳 También aceptamos ' + _divMonedas + ' para pagar tus compras');
+        const _divNota   = _getCol1('divisas_nota')   || 'Valor para pagar en el local · No hacemos cambio de moneda';
+        const _divEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         console.log('💱 Divisas leídas de la planilla:', window._DIVISAS);
 
         // 16/09/2026 — bloque persistente en la página principal (no solo en
@@ -3620,6 +3628,7 @@ async function cargarConfigSistema() {
                     _partesPrincipal.push(`🇨🇱 1000 CLP = $${Math.round(_clpValor * 1000).toLocaleString('es-AR')}`);
                 if (_partesPrincipal.length) {
                     elDivisasPrincipalTexto.textContent = _partesPrincipal.join(' · ');
+                    try { document.getElementById('divisasPrincipalTitulo').textContent = _divTitulo; document.getElementById('divisasPrincipalNota').textContent = _divNota; } catch (eDt) {}   // v230
                     elDivisasPrincipal.style.display = 'block';
                 } else {
                     console.warn('⚠️ Divisas: ninguna pasó la validación (activo+rango) — usd:', _usdActivo, _usdValor, '| clp:', _clpActivo, _clpValor);
@@ -3637,8 +3646,8 @@ async function cargarConfigSistema() {
             if (_clpActivo && _clpValor >= 0.5 && _clpValor <= 10)
                 _partesDivisas.push(`🇨🇱 1000 CLP = $${Math.round(_clpValor * 1000).toLocaleString('es-AR')}`);
             if (_partesDivisas.length) {
-                elLoadingDivisas.innerHTML = _partesDivisas.join(' · ') +
-                    '<div style="font-size:0.68rem;opacity:0.7;margin-top:3px;letter-spacing:0.3px;">Tipo de cambio local · No oficial</div>';
+                elLoadingDivisas.innerHTML = '<div style="font-weight:800;margin-bottom:3px;">' + _divEsc(_divTitulo) + '</div>' + _partesDivisas.join(' · ') +
+                    '<div style="font-size:0.68rem;opacity:0.75;margin-top:3px;letter-spacing:0.3px;">' + _divEsc(_divNota) + '</div>';   // v230
                 elLoadingDivisas.style.display = 'block';
             }
             // Si los valores son inválidos, permanece oculto
@@ -9150,7 +9159,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='index',AV_VER='229';
+/*AV*/var AV_PAG='index',AV_VER='230';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
