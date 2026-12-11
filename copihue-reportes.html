@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🧪 STAGING · ver.46 · Copihue · Reportes</title>
+<title>🧪 STAGING · ver.47 · Copihue · Reportes</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;900&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
@@ -515,17 +515,54 @@ async function init(){
 // ver.44 — cobros de fiado (abonos y pagos totales) hechos en esos días, leídos de la hoja FIADOS (rawFiados)
 function _hace30(){const d=new Date();d.setDate(d.getDate()-30);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function _cobrosFiadoEnDias(set){
-  const r={total:0,n:0};
+  const r={total:0,n:0,efectivo:0,tarjeta:0,transferencia:0,otros:0};   // ver.47 — también por medio de pago
+  const _med=(v,met)=>{let k=_cajaMedioRep(met); if(k==='fiado'||k==='mixto')k='efectivo'; r[k]+=v;};
   (rawFiados||[]).forEach(f=>{
     const txt=String(f.abonos||''); let abT=0,m; const re=/Abono \$([\d.]+)\s*\(([^)]*)\)\s*(\d{2})\/(\d{2})\/(\d{4})/g;
-    while((m=re.exec(txt))!==null){const v=parseFloat(m[1])||0; abT+=v; if(set.has(m[5]+'-'+m[4]+'-'+m[3])){r.total+=v;r.n++;}}
+    while((m=re.exec(txt))!==null){const v=parseFloat(m[1])||0; abT+=v; if(set.has(m[5]+'-'+m[4]+'-'+m[3])){r.total+=v;r.n++;_med(v,m[2]);}}
     if(String(f.estado||'').toUpperCase()==='PAGADO'&&f.fechaPago){
       let fp=String(f.fechaPago).trim(); const dm=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(fp); fp=dm?dm[3]+'-'+dm[2]+'-'+dm[1]:fp.slice(0,10);
       const orig=parseFloat(f.totalOriginal)||0, resto=Math.max(0,orig-abT);
-      if(resto>0&&set.has(fp)){r.total+=resto;r.n++;}
+      if(resto>0&&set.has(fp)){r.total+=resto;r.n++;_med(resto,f.metodoPago);}
     }
   });
   return r;
+}
+
+
+// ver.47 — 💵 CAJA DEL PERÍODO por medio de pago (mismo criterio que «Caja de hoy» del POS):
+// · venta MIXTA: se reparte según cómo se pagó (Code.gs v12.15 manda t.pagos y t.vuelto); la parte FIADA no entra a caja.
+// · el vuelto sale del efectivo. · cobros de fiado: por el medio con que se cobraron.
+// Solo lectura: no cambia ninguna venta ni deuda.
+function _cajaMedioRep(m){
+  m=String(m||'').toUpperCase();
+  if(/FIADO/.test(m)) return 'fiado';
+  if(/TRANSF/.test(m)) return 'transferencia';
+  if(/POSNET|TARJETA|D[EÉ]BITO|CR[EÉ]DITO|\bQR\b|MERCADO|\bMP\b/.test(m)) return 'tarjeta';
+  if(/EFECTIVO|USD|CLP|D[OÓ]LAR|PESO|💵/.test(m)) return 'efectivo';
+  if(/MIXTO/.test(m)) return 'mixto';
+  return 'otros';
+}
+function _cajaVentasRep(totals){
+  const c={efectivo:0,tarjeta:0,transferencia:0,otros:0,fiado:0,nFiado:0,mixtoSinDetalle:0,nMixtoSinDetalle:0};
+  (totals||[]).forEach(t=>{
+    const tot=Math.round(Number(t.total)||0);
+    if(Array.isArray(t.pagos)&&t.pagos.length){
+      const parte={efectivo:0,tarjeta:0,transferencia:0,otros:0,fiado:0};
+      t.pagos.forEach(p=>{let k=_cajaMedioRep(p.metodo); if(k==='mixto')k='otros'; parte[k]+=Math.round(Number(p.ars)||0);});
+      parte.efectivo-=Math.round(Number(t.vuelto)||0);
+      // si lo guardado no suma exacto el total del ticket (datos viejos), la diferencia va al medio más grande cobrado
+      const suma=parte.efectivo+parte.tarjeta+parte.transferencia+parte.otros+parte.fiado, dif=tot-suma;
+      if(dif){const k=['efectivo','transferencia','tarjeta','otros'].reduce((a,b)=>parte[b]>parte[a]?b:a,'efectivo'); parte[k]+=dif;}
+      Object.keys(parte).forEach(k=>c[k]+=parte[k]);
+      if(parte.fiado>0)c.nFiado++;
+    }else{
+      const k=_cajaMedioRep(t.metodo);
+      if(k==='mixto'){c.mixtoSinDetalle+=tot;c.nMixtoSinDetalle++;c.otros+=tot;}
+      else{c[k]+=tot; if(k==='fiado')c.nFiado++;}
+    }
+  });
+  return c;
 }
 
 // ====== FILTRAR ======
@@ -824,11 +861,25 @@ function renderApp(){
   const pctGA=stats.venta>0?Math.round(stats.ganAprox/stats.venta*100):0;
   // ver.44 — 💵 DINERO RECIBIDO: lo que entró a la caja en el período = ventas cobradas (sin lo fiado) + cobros de fiado del período.
   // Lo fiado se informa aparte: esa plata entra el día que la pagan. (Solo lectura: no cambia ninguna venta ni deuda.)
-  const _fiadoVend=Object.entries(stats.metodos||{}).filter(([m])=>/FIADO/i.test(m)).reduce((s,[,t])=>s+t,0);
   const _cobF=_cobrosFiadoEnDias(new Set(diasArr));
+  const _cv=_cajaVentasRep(totals);   // ver.47
+  const _fiadoVend=_cv.fiado;          // ver.47 — incluye la parte fiada de las ventas MIXTO
+  const _cobradas=_cv.efectivo+_cv.tarjeta+_cv.transferencia+_cv.otros;
+  const _fila=(ic,lbl,v,neg)=>'<div style="display:flex;justify-content:space-between;font-size:.82rem;padding:1px 0"><span>'+ic+' '+lbl+'</span><b'+(neg?' style="color:#c62828"':'')+'>'+fmt(v)+'</b></div>';
+  const _sub=t=>'<div style="font-size:.6rem;font-weight:800;color:var(--gris);letter-spacing:.6px;margin:7px 0 2px;text-transform:uppercase">'+t+'</div>';
   const _recH=metActivos.has('TODOS')?
-    '<div class="card full" style="border:2px solid var(--verde)"><div class="card-lbl2">💵 Dinero recibido (caja)</div><div class="card-val2" style="font-size:1.35rem;font-weight:900;color:var(--vdp)">'+fmt(stats.venta-_fiadoVend+_cobF.total)+'</div>'+
-    '<div class="card-sub" style="color:var(--gris);opacity:1">Ventas cobradas '+fmt(stats.venta-_fiadoVend)+' + cobros de fiado '+fmt(_cobF.total)+(_cobF.n?' ('+_cobF.n+' pago'+(_cobF.n>1?'s':'')+')':'')+'<br>📒 Fiado del período '+fmt(_fiadoVend)+' · no entra a caja hasta que lo pagan'+(Object.keys(stats.metodos||{}).some(m=>/MIXTO/i.test(m))?'<br><span style="font-size:.62rem">Las ventas MIXTO se cuentan enteras.</span>':'')+(diasArr.length&&diasArr.slice().sort()[0]<_hace30()?'<br><span style="font-size:.62rem">⚠️ De los fiados ya pagados, la planilla solo manda los últimos 30 días: para períodos más largos los cobros de fiado salen de menos.</span>':'')+'</div></div>':'';
+    '<div class="card full" style="border:2px solid var(--verde)"><div class="card-lbl2">💵 Dinero recibido (caja)</div><div class="card-val2" style="font-size:1.35rem;font-weight:900;color:var(--vdp)">'+fmt(_cobradas+_cobF.total)+'</div>'+
+    '<div style="color:#222">'+
+      _sub('Ventas cobradas · '+fmt(_cobradas))+
+      _fila('💵','Efectivo',_cv.efectivo,_cv.efectivo<0)+_fila('💳','Tarjeta / QR',_cv.tarjeta)+_fila('🏦','Transferencia',_cv.transferencia)+
+      (_cv.otros?_fila('🔀','Otros'+(_cv.nMixtoSinDetalle?' (MIXTO sin detalle)':''),_cv.otros):'')+
+      _sub('Cobros de fiado · '+fmt(_cobF.total)+(_cobF.n?' ('+_cobF.n+' pago'+(_cobF.n>1?'s':'')+')':''))+
+      (_cobF.total?(_fila('💵','Efectivo',_cobF.efectivo)+_fila('💳','Tarjeta / QR',_cobF.tarjeta)+_fila('🏦','Transferencia',_cobF.transferencia)+(_cobF.otros?_fila('🔀','Otros',_cobF.otros):'')):'<div style="font-size:.75rem;color:var(--gris)">Ninguno</div>')+
+      '<div style="border-top:2px dashed var(--verde);margin-top:6px;padding-top:5px;display:flex;justify-content:space-between;font-weight:900"><span>💵 De eso, efectivo real</span><span style="color:var(--vdp)">'+fmt(_cv.efectivo+_cobF.efectivo)+'</span></div>'+
+    '</div>'+
+    '<div style="margin-top:8px;background:#fff8e1;border:1.5px solid #ffb300;border-radius:8px;padding:6px 8px;font-size:.76rem;color:#6d4c00">📒 <b>Fiado del período '+fmt(_fiadoVend)+'</b>'+(_cv.nFiado?' ('+_cv.nFiado+' venta'+(_cv.nFiado>1?'s':'')+', incluye la parte fiada de los mixtos)':'')+' · no entra a caja hasta que lo pagan</div>'+
+    (_cv.nMixtoSinDetalle?'<div class="card-sub" style="color:#c62828;opacity:1">⚠️ '+_cv.nMixtoSinDetalle+' venta(s) MIXTO sin detalle de pago (falta Code.gs v12.15): contadas enteras en «Otros».</div>':'')+
+    '</div>':'';
   const cardsH=
     '<div class="cards">'+_recH+
     '<div class="card verde-g full"><div class="card-lbl">Ventas período</div><div class="card-val">'+fmt(stats.venta)+'</div><div class="card-sub">'+stats.nTks+' tickets · '+diasArr.length+' días</div></div>'+
@@ -2763,7 +2814,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='reportes',AV_VER='46';
+/*AV*/var AV_PAG='reportes',AV_VER='47';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {

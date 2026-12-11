@@ -239,7 +239,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--texto);mi
 <div id="toast"></div>
 
 <script>
-const APP_VERSION=52;
+const APP_VERSION=54;
 const API_URL='https://script.google.com/macros/s/AKfycbzQccLKYVVhdCGzX8_SKd59rcifTTm_Ciuu0MPDVNBNEtDhG0LOB7WylhYVMSFAypB9pg/exec';
 
 // ── Estado ─────────────────────────────────────────
@@ -1090,7 +1090,20 @@ async function confirmarCob(){
 // Reconstruye el texto SOLO con datos ya guardados en la planilla (fecha real de
 // pago, método, importes y detalle de abonos de la columna N). No inventa saldos
 // históricos ni usa la fecha de hoy para representar un pago pasado.
-function _txtComprobante(f){
+
+// v54 — hora de un ticket (misma lógica que «ver ticket»): "HH:MM", fracción de día, o fecha completa → "HH:MM"
+function _horaTicketG(h,fechaFallback){
+  function ex(s){
+    if(!s&&s!==0)return''; s=String(s).trim();
+    if(/^\d{1,2}:\d{2}/.test(s))return s.slice(0,5);
+    const num=parseFloat(s); if(!isNaN(num)&&num>=0&&num<1&&/^[\d.]+$/.test(s)){const mi=Math.round(num*1440);return String(Math.floor(mi/60)).padStart(2,'0')+':'+String(mi%60).padStart(2,'0');}
+    // fecha completa de texto (también «Sat Dec 30 1899 18:21:00 GMT-0416»: así guarda Google una hora sola) → la hora escrita
+    if(/\b\d{4}\b/.test(s)&&!/^\d{4}-\d{2}-\d{2}T/.test(s)){const m=s.replace(/GMT[+-]\d{4}/,'').match(/(\d{1,2}):(\d{2})(?::\d{2})?/); if(m&&!/^00:00/.test(m[0]))return m[1].padStart(2,'0')+':'+m[2];}
+    return'';
+  }
+  return ex(h)||ex(fechaFallback);
+}
+function _txtComprobante(f,det){   // v54 — det = {hora, vendedor} del ticket (opcional)
   const ref=f.ticket&&String(f.ticket).trim()!==''?'Ticket #'+f.ticket:f.idFiado;
   const orig=parseFloat(f.totalOriginal)||parseFloat(f.total)||0;
   const abonosTxt=String(f.abonos||'').replace(/\s*\[[^\]]*\]/g,'').split('|').map(x=>x.trim()).filter(Boolean);
@@ -1113,18 +1126,29 @@ function _txtComprobante(f){
       '','📍 Almacén Copihue']).join('\n');
   }
   return ['🧾 *COMPROBANTE DE FIADO — Almacén Copihue* (copia)','',
-    `📅 Fecha: ${_fmt(f.fecha)}`,
+    `📅 Fecha: ${_fmt(f.fecha)}${det&&det.hora?'  🕐 '+det.hora:''}`,
     `👤 Cliente: ${_cliNom}`,
+    det&&det.vendedor?`🧑 Atendió: ${det.vendedor}`:'',
     `🎫 ${ref}`,
     f.descripcion?`📦 ${f.descripcion}`:'',
     `💰 *Total fiado: ${fmt(f.total)}*`,
     f.fechaVencimiento?`⏰ Vence: ${_fmt(f.fechaVencimiento)}`:'',
     '','📍 Almacén Copihue'].filter(l=>l!=='').join('\n');
 }
-function reenviarComprobante(idFiado){
+async function reenviarComprobante(idFiado){
   const f=_cliData.find(x=>String(x.idFiado)===String(idFiado));
   if(!f){toast('❌ No se encontró el fiado','r');return;}
-  _recTxt=_txtComprobante(f);
+  // v54 — la hora y quién atendió están en el ticket (hoja Ventas): se leen solo para el comprobante de FIADO. Si tarda >10 s, sale como antes.
+  let det=null;
+  const esFiado=String(f.estado||'').toUpperCase()!=='PAGADO'&&!(parseFloat(f.totalAbonado)>0);
+  if(esFiado&&f.ticket&&String(f.ticket).trim()){
+    toast('⏳ Armando comprobante…');
+    try{
+      const d=await Promise.race([_api('getDetalleTicket',{ticket:String(f.ticket).trim()}),new Promise(r=>setTimeout(()=>r(null),10000))]);
+      if(d&&d.ok)det={hora:_horaTicketG(d.hora,d.fecha),vendedor:String(d.vendedor||'').trim()};
+    }catch(e){}
+  }
+  _recTxt=_txtComprobante(f,det);
   _recIds=[String(f.idFiado)];
   abrirRec();
 }
@@ -1315,7 +1339,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='fiado',AV_VER='53';
+/*AV*/var AV_PAG='fiado',AV_VER='54';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
