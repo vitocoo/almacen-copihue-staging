@@ -3114,7 +3114,7 @@ body.vista-inicio.pt-buscando #floatingHome,body.vista-inicio.pt-abajo #floating
 
 <script>
 // ========== VERSIÓN Y CONFIGURACIÓN ==========
-const APP_VERSION = 'copihue-index-v227';
+const APP_VERSION = 'copihue-index-v228';
 // Tag versión automático con fecha
 // versionTag se actualiza desde config_sistema (campo 'version')
 
@@ -4566,6 +4566,7 @@ async function cargarJuevesCervecero() {
         _cerveceroHoraCierre = data.horaCierre || 22;
         _cerveceroHoraInicio = data.horaInicio || 14;
         _cerveceroModo       = data.modoActivo || 'A';
+        _jcAplicarOverrideIdx(data.override);   // v228 — prendido/apagado desde el POS (vale para todos)
         console.log(`   🍺 Cervecero  — ${_cerveceroHoraInicio}:00 → ${_cerveceroHoraCierre}:00 | modo: ${_cerveceroModo}`);
 
         // Productos solo los jueves
@@ -4583,6 +4584,26 @@ async function cargarJuevesCervecero() {
         console.warn('⚠️ Jueves Cervecero no disponible:', e.message);
     }
 }
+
+// v228 — el POS puede prender/apagar el Jueves Cervecero del día para todos (Code.gs v12.15). undefined = Code.gs viejo.
+function _jcAplicarOverrideIdx(ov) {
+    if (ov === undefined) return false;
+    const nuevo = ov === 'ON' ? true : (ov === 'OFF' ? false : null);
+    if (nuevo === _cerveceroOverride) return false;
+    _cerveceroOverride = nuevo;
+    return true;
+}
+setInterval(async () => {   // los jueves, cada 3 min (consulta liviana)
+    try {
+        const a = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
+        if (a.getDay() !== 4 || document.hidden) return;
+        const r = await fetch(GAS_URL_CERVECERO + '?action=getCerveceroHoy&t=' + Date.now(), { redirect: 'follow', signal: AbortSignal.timeout(10000) });
+        const d = await r.json();
+        if (d && d.success && _jcAplicarOverrideIdx(d.override)) {
+            if (d.override === 'ON' && !_cerveceroProductos.length) cargarJuevesCervecero(); else renderizarCervecero();
+        }
+    } catch (e) {}
+}, 3 * 60 * 1000);
 
 function renderizarCervecero() {
     const container = document.getElementById('ofertasCervecero');
@@ -9127,7 +9148,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='index',AV_VER='227';
+/*AV*/var AV_PAG='index',AV_VER='228';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {

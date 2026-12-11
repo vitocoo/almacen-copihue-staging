@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v602</title>
+    <title>🛒 POS · Copihue v603</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3281,16 +3281,17 @@
                         <div style="display:flex;gap:10px;">
                             <div style="flex:1;">
                                 <div style="font-size:0.68rem;color:#888;margin-bottom:4px;">Cantidad</div>
-                                <input type="number" id="ajusteMcCantidad" min="2" step="1" placeholder="2"
+                                <input type="number" id="ajusteMcCantidad" oninput="_ajusteMcChequeo()" min="2" step="1" placeholder="2"
                                        style="width:100%;font-size:1.05rem;font-weight:700;border:2px solid #d1c4e9;border-radius:10px;padding:8px 10px;box-sizing:border-box;">
                             </div>
                             <div style="flex:1;">
                                 <div style="font-size:0.68rem;color:#888;margin-bottom:4px;">Precio del pack</div>
-                                <input type="number" id="ajusteMcPrecio" min="0" step="100" placeholder="$"
+                                <input type="number" id="ajusteMcPrecio" oninput="_ajusteMcChequeo()" min="0" step="100" placeholder="$"
                                        style="width:100%;font-size:1.05rem;font-weight:700;border:2px solid #d1c4e9;border-radius:10px;padding:8px 10px;box-sizing:border-box;">
                             </div>
                         </div>
                         <div style="font-size:0.7rem;color:#999;margin-top:6px;">Ej: cantidad 2, precio $6.000 → "2x $6.000"</div>
+                        <div id="ajusteMcAviso" style="display:none;font-size:0.78rem;font-weight:700;margin-top:8px;padding:8px 10px;border-radius:8px;line-height:1.35;"></div>
                     </div>
 
                     <!-- v18/09/2026 — editor rápido de 2x1 real -->
@@ -4567,6 +4568,8 @@ function _mapearCatalogo(arr) {
                 diaCritico: (p.diaCritico || '').toLowerCase().trim(),
                 precioCosto: parseInt(p.precioCosto) || 0,
                 mcActiva: Boolean(p.mcActiva),
+                mcBloqueada: Boolean(p.mcBloqueada),   // v603 — activa en la planilla pero sin ahorro (el servidor la apaga)
+                mcMotivoBloqueo: String(p.mcMotivoBloqueo || ''),
                 mcCantidad: parseInt(p.mcCantidad) || 0,
                 mcPrecio: parseInt(p.mcPrecio) || 0,
                 // v10.22 — mcTipo/mcGrupo (backend v10.15): antes NO se leían acá,
@@ -11534,7 +11537,7 @@ function seleccionarAjuste(id) {
     document.getElementById('ajustePanel').style.display = 'block';
 
     // v10.11 — editor rápido de Multicompra: precargar con el valor real actual
-    document.getElementById('ajusteMcActiva').checked = !!p.mcActiva;
+    document.getElementById('ajusteMcActiva').checked = !!(p.mcActiva || p.mcBloqueada);   // v603 — bloqueada = tildada en la planilla
     document.getElementById('ajusteMcCantidad').value = p.mcCantidad || '';
     document.getElementById('ajusteMcPrecio').value = p.mcPrecio || '';
     _ajusteToggleMcCampos();
@@ -11586,6 +11589,7 @@ function _ajustePromoPreview() {
 function _ajusteToggleMcCampos() {
     const activa = document.getElementById('ajusteMcActiva').checked;
     document.getElementById('ajusteMcCampos').style.display = activa ? 'block' : 'none';
+    try { _ajusteMcChequeo(); } catch (e) {}   // v603
 }
 
 let _ajusteCatBtnActivo = null; // referencia directa al botón activo — evita querySelectorAll
@@ -11615,6 +11619,8 @@ async function guardarAjuste() {
     // v586 — precio promo/combo: si no es válido, no se guarda nada
     const _pv = _ajustePromoValidar();
     if (!_pv.ok) { mostrarToast(_pv.msg, 'rojo'); _ajustePromoActualizar(); return; }
+    const _mcv = _ajusteMcChequeo();   // v603 — multicompra sin ahorro: no se guarda nada
+    if (!_mcv.ok) { mostrarToast(_mcv.msg, 'rojo'); return; }
     const _catFinal = ajusteCategoriaSeleccionada || ajusteProducto.category;
     const _precioPromo = (_pv.valor !== null && (_ajusteEsPromoCat(_catFinal) || _pv.valor === 0) && _pv.valor !== (ajusteProducto.normal || 0)) ? _pv.valor : null;
     const btn = document.getElementById('ajusteBtn');
@@ -11657,7 +11663,9 @@ async function guardarAjuste() {
             if (catAjuste && catAjuste !== ajusteProducto.category) {
                 ajusteProducto.category = catAjuste;
             }
+            const _mcCambio = (!!(ajusteProducto.mcActiva || ajusteProducto.mcBloqueada) !== mcActivaNueva) || (mcActivaNueva && (ajusteProducto.mcCantidad !== mcCantidadNueva || ajusteProducto.mcPrecio !== mcPrecioNueva));   // v603
             ajusteProducto.mcActiva = mcActivaNueva;
+            ajusteProducto.mcBloqueada = false;
             ajusteProducto.mcCantidad = mcCantidadNueva;
             ajusteProducto.mcPrecio = mcPrecioNueva;
             ajusteProducto.oferta2x1 = oferta2x1Nueva;
@@ -11671,6 +11679,7 @@ async function guardarAjuste() {
                 ajusteProducto.normal = _precioPromo;
                 mostrarToast(_precioPromo > 0 ? '✅ ' + (String(_catFinal).toUpperCase() === 'COMBOS' ? 'Combo' : 'Promo') + ' a $' + _precioPromo.toLocaleString('es-AR') : '🗑 Promo quitada', 'verde');
             }
+            if (_mcCambio) setTimeout(() => mostrarToast(mcActivaNueva ? '📦 Multicompra ' + mcCantidadNueva + ' x $' + mcPrecioNueva.toLocaleString('es-AR') + ' guardada' : '📦 Multicompra desactivada', 'verde'), 1600);   // v603
             try { lcTrasAjuste(_nombreAntesLC, ajusteProducto); } catch (_eLC) {}   // v551
             cerrarAjuste();
         } else {
@@ -13639,6 +13648,7 @@ async function cargarPoolsOfertas() {
     // Cargar pool Jueves Cervecero
     try {
         const d2 = await _apiFetch('getJuevesCervecero');
+        try { if (d2 && d2.success) _jcAplicarServidor(d2.override); } catch (eJo) {}   // v603
         _poolCervecero.clear();
         if (d2.success && d2.productos && d2.productos.length > 0) {
             if (d2.horaCierre) _jcHoraCierre = d2.horaCierre;
@@ -14953,9 +14963,101 @@ function toggleCervecero() {
             mostrarToast('🍺 Carrito: ' + _rp.cambiadas + ' línea(s) actualizada(s)' + (_rp.manuales ? ' · ' + _rp.manuales + ' con precio a mano sin tocar' : ''), _rp.manuales ? 'naranja' : 'verde');
         }, 1500);
     }
-    // Recargar pool cervecero y refrescar badges
-    cargarPoolsOfertas().then(() => _refreshResultadosBadges());
+    // v603 — primero se avisa al servidor (vale para todos); después se recarga el pool
+    _jcEnviarServidor(_cerveceroOverride).finally(() => cargarPoolsOfertas().then(() => _refreshResultadosBadges()));
 }
+
+// ── v603 — JUEVES CERVECERO COMPARTIDO (Code.gs v12.15: setCerveceroHoy / getCerveceroHoy) ──
+// El botón 🍺 JC guarda el estado del DÍA en el servidor → lo respetan todos los POS y el catálogo.
+// Si el servidor no lo acepta (sin clave del POS / sin red / Code.gs viejo), queda como antes: solo en este teléfono.
+var _jcEnviando = false;
+function _jcOrigen() { try { return localStorage.getItem('cervecero_override_origen') || ''; } catch (e) { return ''; } }
+function _jcSetOrigen(o) { try { if (o) localStorage.setItem('cervecero_override_origen', o); else localStorage.removeItem('cervecero_override_origen'); } catch (e) {} }
+async function _jcEnviarServidor(ov) {
+    var estado = ov === null ? 'AUTO' : (ov ? 'ON' : 'OFF');
+    var ses = null; try { ses = _segSesionValida(); } catch (e) {}
+    _jcEnviando = true;
+    try {
+        var r = await _apiFetch('setCerveceroHoy', { estado: estado, token: ses ? ses.token : '' });
+        if (r && r.success) { _jcSetOrigen(ov === null ? '' : 'srv'); mostrarToast('🍺 Listo: vale para todos los POS y el catálogo', 'verde'); return true; }
+        _jcSetOrigen(ov === null ? '' : 'local');
+        mostrarToast('⚠️ Jueves Cervecero: solo en ESTE teléfono — ' + ((r && r.mensaje) || 'el servidor no lo aceptó'), 'naranja');
+    } catch (e) {
+        _jcSetOrigen(ov === null ? '' : 'local');
+        mostrarToast('⚠️ Jueves Cervecero: solo en ESTE teléfono (sin conexión con la planilla)', 'naranja');
+    } finally { _jcEnviando = false; }
+    return false;
+}
+// Aplica lo que dice el servidor ('ON' / 'OFF' / null). undefined = Code.gs viejo → no se toca nada.
+function _jcAplicarServidor(ov) {
+    if (ov === undefined || _jcEnviando) return;
+    var nuevo = ov === 'ON' ? true : (ov === 'OFF' ? false : null);
+    if (nuevo === null && _jcOrigen() !== 'srv') return;   // apagado/prendido solo en este teléfono: se respeta
+    if (nuevo === _cerveceroOverride) { if (nuevo !== null) _jcSetOrigen('srv'); return; }
+    var auto = _esCerveceroAutoActivo();
+    var antes = _cerveceroOverride !== null ? _cerveceroOverride : auto;
+    _cerveceroOverride = nuevo;
+    try {
+        if (nuevo === null) { localStorage.removeItem('cervecero_override'); localStorage.removeItem('cervecero_override_fecha'); }
+        else { localStorage.setItem('cervecero_override', String(nuevo)); localStorage.setItem('cervecero_override_fecha', _jcHoy()); }
+    } catch (e) {}
+    _jcSetOrigen(nuevo === null ? '' : 'srv');
+    _pintarToggleCervecero();
+    var ahora = _cerveceroOverride !== null ? _cerveceroOverride : auto;
+    if (ahora !== antes) {
+        try { _jcTemp = false; _repreciarCarritoCervecero(antes); } catch (e) {}
+        try { _refreshResultadosBadges(); } catch (e) {}
+        mostrarToast(ahora ? '🟢 🍺 Jueves Cervecero ACTIVADO desde otro POS' : '🔴 🍺 Jueves Cervecero APAGADO desde otro POS', ahora ? 'verde' : 'rojo');
+    }
+}
+// Los jueves, cada 2 min se pregunta (consulta liviana, no lee la planilla).
+setInterval(async function () {
+    try {
+        var d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
+        if (d.getDay() !== 4 || document.hidden) return;
+        var r = await _apiFetch('getCerveceroHoy');
+        if (r && r.success) _jcAplicarServidor(r.override);
+    } catch (e) {}
+}, 120000);
+
+// ── v603 — MULTICOMPRA en el editor rápido: avisa ANTES de guardar si el pack no da ahorro ──
+// (el servidor la apaga sola si no ahorra: por eso «decía que guardaba» pero al reabrir aparecía apagada)
+function _ajusteMcChequeo() {
+    var box = document.getElementById('ajusteMcAviso');
+    var r = { ok: true, msg: '' };
+    var activa = document.getElementById('ajusteMcActiva').checked;
+    if (activa) {
+        var cant = Number(document.getElementById('ajusteMcCantidad').value) || 0;
+        var pack = Number(document.getElementById('ajusteMcPrecio').value) || 0;
+        var base = parseInt(document.getElementById('ajustePrecioNuevo').value) || (ajusteProducto && ajusteProducto.price) || 0;
+        var sueltos = base * cant;
+        if (cant < 2) r = { ok: false, msg: '⚠️ Poné la cantidad del pack (2 o más).' };
+        else if (!(pack > 0)) r = { ok: false, msg: '⚠️ Poné el precio del pack.' };
+        else if (pack >= sueltos) r = { ok: false, msg: '⛔ No da ahorro: ' + cant + ' sueltos cuestan $' + sueltos.toLocaleString('es-AR') + ' (precio $' + base.toLocaleString('es-AR') + '). El pack tiene que ser MENOS de $' + sueltos.toLocaleString('es-AR') + ', si no el sistema la apaga sola.' };
+        else r = { ok: true, msg: '✅ ' + cant + ' x $' + pack.toLocaleString('es-AR') + ' · ahorra $' + (sueltos - pack).toLocaleString('es-AR') + ' frente a ' + cant + ' sueltos ($' + sueltos.toLocaleString('es-AR') + ')' };
+    }
+    if (box) { box.textContent = r.msg; box.style.display = r.msg ? 'block' : 'none'; box.style.color = r.ok ? '#2e7d32' : '#c62828'; box.style.background = r.ok ? '#e8f5e9' : '#ffebee'; }
+    return r;
+}
+
+// ── v603 — RESPUESTA AL TOCAR: todo botón se achica/oscurece un instante y el teléfono vibra corto ──
+(function () {
+    try {
+        var st = document.createElement('style');
+        st.textContent = 'button.tap-ok,[role="button"].tap-ok{transform:scale(.94)!important;filter:brightness(.8) saturate(1.2)!important;transition:transform .06s,filter .06s!important}'
+            + '.tap-ok:not(button):not([role="button"]){filter:brightness(.88)!important}'
+            + 'button:active{filter:brightness(.85)}';
+        document.head.appendChild(st);
+        document.addEventListener('pointerdown', function (ev) {
+            var el = ev.target && ev.target.closest ? ev.target.closest('button,[role="button"],[onclick]') : null;
+            if (!el || el.disabled) return;
+            el.classList.add('tap-ok');
+            setTimeout(function () { el.classList.remove('tap-ok'); }, 230);
+            try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+        }, { passive: true, capture: true });
+    } catch (e) {}
+})();
+
 
 // Sincronizar badge de versión desde el <title>
 (function(){
@@ -21280,7 +21382,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='602';
+/*AV*/var AV_PAG='seba21',AV_VER='603';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
