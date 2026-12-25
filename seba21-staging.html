@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v606</title>
+    <title>🛒 POS · Copihue v607</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19843,6 +19843,10 @@ function rcSetMonto(v) {
     if (m) { m.value = v; m.dispatchEvent(new Event('input')); }
 }
 
+// v607 — RETIROS SIN DUPLICADOS: cada retiro lleva un número de operación. Si la planilla tarda y se reintenta
+// el MISMO retiro (mismo monto, motivo, categoría y nota), se reusa el número y la hora: el servidor (Code.gs v12.17)
+// no lo guarda dos veces. Si cambiás algún dato, es un retiro nuevo.
+let _rcPend = null;   // { clave, id, fecha, hora }
 async function confirmarRetiroCaja() {
     const monto = parseFloat(document.getElementById('rcMonto').value);
     const motivo = document.getElementById('rcMotivo').value.trim();
@@ -19873,12 +19877,16 @@ async function confirmarRetiroCaja() {
     btn.textContent = '⏳ Registrando...';
 
     try {
-        const now = new Date();
-        const d = now.getDate().toString().padStart(2,'0');
-        const m = (now.getMonth()+1).toString().padStart(2,'0');
-        const y = now.getFullYear();
-        const fecha = d + '/' + m + '/' + y;
-        const hora = now.toTimeString().slice(0,8);
+        const _clave = [Math.round(monto), motivo, categoria, observacion || ''].join('|');
+        if (!_rcPend || _rcPend.clave !== _clave) {
+            const now = new Date();
+            const d = now.getDate().toString().padStart(2,'0');
+            const m = (now.getMonth()+1).toString().padStart(2,'0');
+            const y = now.getFullYear();
+            _rcPend = { clave: _clave, id: 'rc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+                        fecha: d + '/' + m + '/' + y, hora: now.toTimeString().slice(0,8) };
+        }
+        const fecha = _rcPend.fecha, hora = _rcPend.hora;
         const vendedor = (typeof vendedorActual !== 'undefined' && vendedorActual) ? vendedorActual : 'Victor';
 
         const payload = {
@@ -19889,14 +19897,16 @@ async function confirmarRetiroCaja() {
             medio: 'EFECTIVO',
             categoria,
             observacion: observacion || '',
-            vendedor
+            vendedor,
+            idOperacion: _rcPend.id   // v607
         };
 
         const url = API_URL + '?action=registrarMovimientoCaja&data=' + encodeURIComponent(JSON.stringify(payload));
         const resp = await _apiFetchUrl('registrarMovimientoCaja', url);
 
         if (resp.success) {
-            mostrarToast('✅ Retiro registrado — $' + Math.round(monto).toLocaleString('es-AR'), 'naranja');
+            _rcPend = null;   // v607
+            mostrarToast(resp.yaExistia ? '✅ Ese retiro ya estaba guardado — no se duplicó' : ('✅ Retiro registrado — $' + Math.round(monto).toLocaleString('es-AR')), 'naranja');
             _cacheHistorialRetiros = null; // invalidar cache para refetch con el nuevo dato
             _rcFechasConRetiros = null; // v418 — invalidar marcas del calendario propio
             // Limpiar formulario y recargar historial sin cerrar el modal
@@ -19923,7 +19933,8 @@ async function confirmarRetiroCaja() {
             errDiv.style.display = 'block';
         }
     } catch(e) {
-        errDiv.textContent = '❌ Sin conexión. Intentá de nuevo.';
+        // v607 — puede que SÍ se haya guardado (la respuesta llegó tarde): reintentar con los mismos datos no duplica
+        errDiv.textContent = '⏳ La planilla tardó o se cortó la conexión. Puede que ya se haya guardado: tocá «Registrar retiro» de nuevo SIN cambiar nada y no se va a duplicar.';
         errDiv.style.display = 'block';
     } finally {
         btn.disabled = false;
@@ -21484,7 +21495,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='606';
+/*AV*/var AV_PAG='seba21',AV_VER='607';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
