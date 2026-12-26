@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>🧪 STAGING · Copihue · Finanzas v27</title>
+<title>🧪 STAGING · Copihue · Finanzas v28</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;900&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -192,8 +192,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--texto);mi
 
 <div class="hdr">
   <div class="hdr-icon">💰</div>
-  <div><div class="hdr-t">Copihue · Finanzas <span id="ver-badge" style="font-size:.6rem;background:rgba(255,255,255,.25);padding:2px 7px;border-radius:10px;font-weight:900;letter-spacing:.5px">v27</span></div><div class="hdr-s" id="hdr-sub">Panel financiero</div></div>
-  <button class="btn-back" onclick="location.href='./copihue-herramientas.html'">← Volver</button>
+  <div><div class="hdr-t">Copihue · Finanzas <span id="ver-badge" style="font-size:.6rem;background:rgba(255,255,255,.25);padding:2px 7px;border-radius:10px;font-weight:900;letter-spacing:.5px">v28</span></div><div class="hdr-s" id="hdr-sub">Panel financiero</div></div>
+  <button class="btn-back" onclick="location.href='./seba21-staging.html'">← Volver</button>
 </div>
 
 <div class="wrap">
@@ -483,6 +483,9 @@ function render(){
 
   h += '<div class="pb"></div>';
   document.getElementById('app').innerHTML = h;
+  // v28 — la pestaña activa queda centrada en la fila (solo se corre de costado; la página no salta)
+  try { const c=document.querySelector('#app .tabs'), t=c&&c.querySelector('.tab.activo');
+    if(c&&t){ const cr=c.getBoundingClientRect(), tr=t.getBoundingClientRect(); c.style.scrollSnapType='none'; c.scrollLeft += (tr.left+tr.width/2)-(cr.left+cr.width/2); c.style.scrollSnapType=''; } } catch(e){}
 }
 
 // ── RESUMEN ──
@@ -1752,7 +1755,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='finanzas',AV_VER='27';
+/*AV*/var AV_PAG='finanzas',AV_VER='28';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
