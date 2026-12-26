@@ -1878,7 +1878,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>🛒 POS · Copihue v608</title>
+    <title>🛒 POS · Copihue v609</title>
     <meta name="theme-color" content="#991b1b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19633,6 +19633,7 @@ const _RC_CAT_IDS = {
 };
 
 function abrirRetiroCaja() {
+    try { rcSetChile(false); } catch (e) {}   // v609
     document.getElementById('rcMonto').value = '';
     document.getElementById('rcMotivo').value = '';
     document.getElementById('rcCategoria').value = '';
@@ -19847,15 +19848,46 @@ function rcSetMonto(v) {
 // el MISMO retiro (mismo monto, motivo, categoría y nota), se reusa el número y la hora: el servidor (Code.gs v12.17)
 // no lo guarda dos veces. Si cambiás algún dato, es un retiro nuevo.
 let _rcPend = null;   // { clave, id, fecha, hora }
+// v609 — Gasto en Chile
+let _rcChile = false;
+function rcSetChile(on) {
+    _rcChile = !!on;
+    const b = document.getElementById('rcChileBtn'); if (!b) return;
+    b.textContent = _rcChile ? '🇨🇱 Gasto en Chile: SÍ (tocá para quitar)' : '🇨🇱 Gasto en Chile: NO';
+    b.style.background = _rcChile ? '#1565c0' : '#fff';
+    b.style.color = _rcChile ? '#fff' : '#1565c0';
+    document.getElementById('rcClpWrap').style.display = _rcChile ? '' : 'none';
+    document.getElementById('rcMontoLbl').textContent = _rcChile ? 'Pesos argentinos que salieron de la caja (ARS) *' : 'Monto *';
+    document.getElementById('rcObsLbl').textContent = _rcChile ? 'Detalle de la compra' : 'Observación';
+    if (!_rcChile) document.getElementById('rcClp').value = '';
+    rcChileInfo();
+}
+function rcToggleChile() { rcSetChile(!_rcChile); if (_rcChile) { const c = document.getElementById('rcClp'); if (c) c.focus(); } }
+function rcChileInfo() {
+    const d = document.getElementById('rcChileInfo'); if (!d) return;
+    const clp = parseFloat(document.getElementById('rcClp').value), ars = parseFloat(document.getElementById('rcMonto').value);
+    if (_rcChile && clp > 0 && ars > 0) { d.textContent = '💱 Te quedó: 1 CLP = $' + (ars / clp).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' ARS'; d.style.display = ''; }
+    else d.style.display = 'none';
+}
 async function confirmarRetiroCaja() {
     const monto = parseFloat(document.getElementById('rcMonto').value);
     const motivo = document.getElementById('rcMotivo').value.trim();
     const categoria = _rcCategoriaSeleccionada;
-    const observacion = _rcCanonObs(document.getElementById('rcObservacion').value.trim(), categoria);   // v522: mismo nombre que la tarjeta
+    let observacion = _rcCanonObs(document.getElementById('rcObservacion').value.trim(), categoria);   // v522: mismo nombre que la tarjeta
     const errDiv = document.getElementById('rcError');
 
+    if (_rcChile) {   // v609
+        const clp = Math.round(parseFloat(document.getElementById('rcClp').value));
+        if (!clp || clp <= 0) {
+            errDiv.textContent = '⚠️ Ingresá los pesos chilenos';
+            errDiv.style.display = 'block';
+            document.getElementById('rcClp').focus();
+            return;
+        }
+        if (monto > 0) observacion = '$cl ' + clp + ' → ar$ ' + Math.round(monto) + (observacion ? ' · ' + observacion : '');
+    }
     if (!monto || monto <= 0) {
-        errDiv.textContent = '⚠️ Ingresá un monto mayor a 0';
+        errDiv.textContent = _rcChile ? '⚠️ Ingresá los pesos argentinos que salieron de la caja' : '⚠️ Ingresá un monto mayor a 0';
         errDiv.style.display = 'block';
         document.getElementById('rcMonto').focus();
         return;
@@ -19928,6 +19960,7 @@ async function confirmarRetiroCaja() {
             if (rcGridPost) rcGridPost.style.display = 'none';
             rcTarjetaCancelarNueva();
             rcRenderTarjetas();
+            rcSetChile(false);   // v609
             cargarHistorialSalidas();
         } else {
             errDiv.textContent = '❌ Error: ' + (resp.mensaje || resp.error || 'Error desconocido');
@@ -20093,11 +20126,23 @@ async function cargarHistorialRetiros() {
             <!-- Formulario -->
             <div style="padding:16px 20px 0;border-bottom:2px solid #f0f0f0;">
 
+                <!-- v609 — Gasto en Chile: dos valores (CLP y ARS) + detalle; arma solo el texto de la observación -->
+                <div class="form-grupo" style="margin-bottom:10px;">
+                    <button type="button" id="rcChileBtn" onclick="rcToggleChile()"
+                            style="width:100%;padding:9px 12px;border:1.5px solid #1565c0;border-radius:10px;background:#fff;color:#1565c0;font-size:0.88rem;font-weight:800;cursor:pointer;">🇨🇱 Gasto en Chile: NO</button>
+                </div>
+                <div class="form-grupo" id="rcClpWrap" style="display:none;">
+                    <label class="form-label">Pesos chilenos (CLP) *</label>
+                    <input type="number" class="form-input" id="rcClp" oninput="rcChileInfo()"
+                           placeholder="$cl 0" min="1" step="1" inputmode="numeric"
+                           style="font-size:1.3rem;font-weight:700;">
+                </div>
                 <div class="form-grupo">
-                    <label class="form-label">Monto *</label>
-                    <input type="number" class="form-input" id="rcMonto"
+                    <label class="form-label" id="rcMontoLbl">Monto *</label>
+                    <input type="number" class="form-input" id="rcMonto" oninput="rcChileInfo()"
                            placeholder="$0" min="1" step="1" inputmode="numeric"
                            style="font-size:1.3rem;font-weight:700;">
+                    <div id="rcChileInfo" style="display:none;margin-top:6px;font-size:0.8rem;font-weight:700;color:#1565c0;"></div>
                 </div>
 
                 <div class="form-grupo">
@@ -20167,7 +20212,7 @@ async function cargarHistorialRetiros() {
                 </div>
 
                 <div class="form-grupo">
-                    <label class="form-label">Observación <span id="rcObsHint" style="font-weight:400;color:#888;font-size:0.75rem;"></span></label>
+                    <label class="form-label"><span id="rcObsLbl">Observación</span> <span id="rcObsHint" style="font-weight:400;color:#888;font-size:0.75rem;"></span></label>
                     <input type="text" class="form-input" id="rcObservacion" oninput="rcRenderTarjetas()"
                            placeholder="Ej: Pago boleta de luz" autocomplete="off">
                 </div>
@@ -21496,7 +21541,7 @@ setTimeout(tic,1500+Math.random()*3000);}catch(e){}})();
 
 <!-- AVISO-VERSION — regla de oro: avisa «se actualizó a vX» y detecta versión nueva publicada (tocar = recargar de verdad) -->
 <script>
-/*AV*/var AV_PAG='seba21',AV_VER='608';
+/*AV*/var AV_PAG='seba21',AV_VER='609';
 (function () {
   var CLAVE = 'copihue_av_' + AV_PAG, ult = 0, aviso = null;
   function cartel(txt, color, alTocar, ms) {
