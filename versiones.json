@@ -1,0 +1,31 @@
+{
+  "_nota": "Versión publicada de cada página de VAO POS. La lee vao-version.js para avisar «Hay una versión nueva». Se actualiza en cada entrega, junto con la página.",
+  "actualizado": "2026-12-10",
+  "paginas": {
+    "pos": "43.89",
+    "admin": "36",
+    "index": "12",
+    "fiados": "10",
+    "reportes": "16",
+    "planes": "5.11",
+    "misdatos": "2.5",
+    "contrato": "3.3",
+    "terminos": "2",
+    "anular": "1",
+    "clientes": "3",
+    "compras": "1",
+    "cotizador": "2",
+    "deudas": "1",
+    "egresos": "2",
+    "pedidos": "4",
+    "finanzas": "1",
+    "inventario": "4",
+    "juego": "2",
+    "salidas": "2",
+    "sendwa": "3",
+    "stock": "3",
+    "voz": "2",
+    "recetas": "1"
+  },
+  "comun": "047.6"
+}
